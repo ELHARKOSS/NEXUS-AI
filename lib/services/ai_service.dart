@@ -1,10 +1,58 @@
 
 import 'dart:convert';
+import 'dart:math';
+
 import 'package:http/http.dart' as http;
+import 'package:shared_preferences/shared_preferences.dart';
 
 class AiService {
   static const String _workerUrl =
       'https://nexus-ai-api.metehangogen307.workers.dev/';
+
+  static const String _deviceIdKey = 'nexus_device_id';
+
+  // Aynı anda birden fazla istek gelirse aynı kimliği kullan.
+  static Future<String>? _deviceIdFuture;
+
+  Future<String> _getDeviceId() {
+    return _deviceIdFuture ??= _loadOrCreateDeviceId();
+  }
+
+  Future<String> _loadOrCreateDeviceId() async {
+    final prefs = await SharedPreferences.getInstance();
+
+    final savedId = prefs.getString(_deviceIdKey);
+
+    if (savedId != null && savedId.isNotEmpty) {
+      return savedId;
+    }
+
+    final random = Random.secure();
+
+    final bytes = List<int>.generate(
+      16,
+      (_) => random.nextInt(256),
+    );
+
+    // UUID v4 biçimi.
+    bytes[6] = (bytes[6] & 0x0f) | 0x40;
+    bytes[8] = (bytes[8] & 0x3f) | 0x80;
+
+    final hex = bytes
+        .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+        .join();
+
+    final deviceId =
+        '${hex.substring(0, 8)}-'
+        '${hex.substring(8, 12)}-'
+        '${hex.substring(12, 16)}-'
+        '${hex.substring(16, 20)}-'
+        '${hex.substring(20, 32)}';
+
+    await prefs.setString(_deviceIdKey, deviceId);
+
+    return deviceId;
+  }
 
   Future<String> sendMessage({
     required List<Map<String, dynamic>> history,
@@ -34,11 +82,14 @@ class AiService {
         ],
       });
 
+      final deviceId = await _getDeviceId();
+
       final response = await http
           .post(
             Uri.parse(_workerUrl),
             headers: {
               'Content-Type': 'application/json',
+              'X-Nexus-Device-Id': deviceId,
             },
             body: jsonEncode({
               'systemInstruction': {
