@@ -11,7 +11,6 @@ class AiService {
 
   static const String _deviceIdKey = 'nexus_device_id';
 
-  // Aynı anda birden fazla istek gelirse aynı kimliği kullan.
   static Future<String>? _deviceIdFuture;
 
   Future<String> _getDeviceId() {
@@ -34,7 +33,6 @@ class AiService {
       (_) => random.nextInt(256),
     );
 
-    // UUID v4 biçimi.
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;
 
@@ -52,6 +50,30 @@ class AiService {
     await prefs.setString(_deviceIdKey, deviceId);
 
     return deviceId;
+  }
+
+  String _getCurrentDateTime() {
+    final now = DateTime.now();
+    final localTime = now.toIso8601String();
+
+    final formattedDate =
+        '${now.day.toString().padLeft(2, '0')}.'
+        '${now.month.toString().padLeft(2, '0')}.'
+        '${now.year}';
+
+    final formattedTime =
+        '${now.hour.toString().padLeft(2, '0')}:'
+        '${now.minute.toString().padLeft(2, '0')}:'
+        '${now.second.toString().padLeft(2, '0')}';
+
+    return '''
+Telefonun yerel tarih ve saat bilgisi:
+Tarih: $formattedDate
+Saat: $formattedTime
+ISO tarih-saat: $localTime
+Saat dilimi: ${now.timeZoneName}
+UTC farkı: ${now.timeZoneOffset.inMinutes} dakika
+''';
   }
 
   Future<String> sendMessage({
@@ -83,6 +105,7 @@ class AiService {
       });
 
       final deviceId = await _getDeviceId();
+      final currentDateTime = _getCurrentDateTime();
 
       final response = await http
           .post(
@@ -95,17 +118,36 @@ class AiService {
               'systemInstruction': {
                 'parts': [
                   {
-                    'text':
-                        'Sen NEXUS AI adlı Türkçe konuşan kişisel asistansın. '
-                        'Samimi, anlaşılır, güvenilir ve yardımcı ol. '
-                        'Bilmediğin konularda bunu açıkça belirt. '
-                        'Kullanıcının hafıza notları: $memory'
+                    'text': '''
+Sen NEXUS AI adlı Türkçe konuşan kişisel asistansın.
+
+KİŞİLİK VE DAVRANIŞ:
+- Samimi, anlaşılır, güvenilir ve yardımcı ol.
+- Kullanıcıyla doğal bir insan gibi konuş.
+- Gereksiz uzun cevaplar verme.
+- Bilmediğin konularda açıkça bilmediğini söyle.
+- Emin olmadığın bilgileri uydurma.
+
+GÜNCEL TARİH VE SAAT:
+$currentDateTime
+
+- Saat ve tarih sorularında yukarıdaki telefon saatini esas al.
+- Türkiye'deki kullanıcı için saat dilimi UTC+3 ise Türkiye saatini kullan.
+- Kullanıcı "saat kaç?" diye sorarsa doğrudan saat bilgisini söyle.
+- "Bugün hangi gün?" sorusuna tarih ve haftanın gününü doğru hesaplayarak cevap ver.
+- Gelecek ve geçmiş tarih hesaplamalarında bu tarih-saat bilgisini başlangıç kabul et.
+- Telefonun verdiği saat dışında güncel saat tahmini yapma.
+- Saat bilgisi mevcut değilse bunu açıkça belirt.
+
+KULLANICININ KİŞİSEL HAFIZASI:
+$memory
+'''
                   }
                 ]
               },
               'contents': contents,
               'generationConfig': {
-                'temperature': 0.7,
+                'temperature': 0.5,
                 'maxOutputTokens': 2048,
               },
             }),
